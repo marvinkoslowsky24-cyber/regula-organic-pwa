@@ -1,14 +1,14 @@
 import { defineConfig } from 'cypress';
 import dotenv from 'dotenv';
+import { TEST_SYSTEM_DOMAIN } from './__tests__/support/variables';
 
 dotenv.config();
 
-const REQUIRED_API_ENDPOINT = 'https://mevofvd5omld.c01-14.plentymarkets.com';
 const currentApiEndpoint = process.env.API_ENDPOINT;
 
-if (currentApiEndpoint !== REQUIRED_API_ENDPOINT) {
+if (currentApiEndpoint !== TEST_SYSTEM_DOMAIN) {
   console.error(
-    `Skipping Cypress tests. API_ENDPOINT is "${currentApiEndpoint}" but tests require "${REQUIRED_API_ENDPOINT}"`,
+    `Skipping Cypress tests. API_ENDPOINT is "${currentApiEndpoint}" but tests require "${TEST_SYSTEM_DOMAIN}"`,
   );
   process.exit(0);
 }
@@ -23,12 +23,18 @@ export default defineConfig({
   screenshotsFolder: '__tests__/report/screenshots',
   video: false,
   chromeWebSecurity: false,
-  env: {
+  // Cypress 16 changed the default to 0; keep the previous delay so typing triggers the app's input handlers
+  keystrokeDelay: 10,
+  // Non-sensitive values readable in the browser via Cypress.expose()
+  expose: {
     DEFAULT_FEEDBACK_ITEMS_PER_PAGE: 10,
     POST_CODE_VALIDATION_COUNTRY: 'United Kingdom',
+    CONFIG_ID: process.env.CONFIG_ID || '1',
+  },
+  // Sensitive values, only readable via cy.env()
+  env: {
     E2E_TEST_PAYPAL_EMAIL: process.env.E2E_TEST_PAYPAL_EMAIL || '',
     E2E_TEST_PAYPAL_PASSWORD: process.env.E2E_TEST_PAYPAL_PASSWORD || '',
-    CONFIG_ID: process.env.CONFIG_ID || '1',
   },
   e2e: {
     // eslint-disable-next-line @typescript-eslint/no-unused-vars

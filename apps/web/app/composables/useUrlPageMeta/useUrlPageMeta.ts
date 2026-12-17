@@ -1,24 +1,18 @@
-import type {
-  UseUrlPageMetaReturn,
-  StaticPageMeta,
-  CategoriesPageMeta,
-  GetCategoryRobotsContent,
-  UseUrlPageMetaState,
-} from './types';
+import type { UseUrlPageMetaReturn, StaticPageMeta, CategoriesPageMeta, GetCategoryRobotsContent } from './types';
 import { categoryGetters, type Facet, type FacetSearchCriteria } from '@plentymarkets/shop-api';
 import type { Locale } from '#i18n';
 
-/**
- * @description Composable managing canonical data, og:url and href alernates
- * @returns UseUrlPageMetaReturn
- * @example
- * ``` ts
- * const { data, loading, setStaticPageMeta } = useUrlPageMeta();
- * ```
- */
-
-const setPreviousAndNextLink = (productsCatalog: Facet, facetsFromUrl: FacetSearchCriteria, canonicalLink: string) => {
+const setPreviousAndNextLink = (
+  productsCatalog: Facet,
+  facetsFromUrl: FacetSearchCriteria,
+  canonicalLink: string,
+  patchPrevHead: typeof useHead,
+  patchNextHead: typeof useHead,
+  // eslint-disable-next-line max-params
+) => {
   if (!facetsFromUrl?.itemsPerPage || !facetsFromUrl?.page) {
+    patchPrevHead({});
+    patchNextHead({});
     return;
   }
 
@@ -34,7 +28,7 @@ const setPreviousAndNextLink = (productsCatalog: Facet, facetsFromUrl: FacetSear
       prevParams.set('page', String(facetsFromUrl.page - 1));
     }
     const prevSearch = prevParams.toString();
-    useHead({
+    patchPrevHead({
       link: [
         {
           rel: 'prev',
@@ -42,6 +36,8 @@ const setPreviousAndNextLink = (productsCatalog: Facet, facetsFromUrl: FacetSear
         },
       ],
     });
+  } else {
+    patchPrevHead({});
   }
   if (
     productsCatalog.pagination?.totals &&
@@ -49,7 +45,7 @@ const setPreviousAndNextLink = (productsCatalog: Facet, facetsFromUrl: FacetSear
   ) {
     const nextParams = new URLSearchParams(url.search);
     nextParams.set('page', String(facetsFromUrl.page + 1));
-    useHead({
+    patchNextHead({
       link: [
         {
           rel: 'next',
@@ -57,14 +53,49 @@ const setPreviousAndNextLink = (productsCatalog: Facet, facetsFromUrl: FacetSear
         },
       ],
     });
+  } else {
+    patchNextHead({});
   }
 };
 
+/**
+ * @description Composable managing canonical data, og:url and href alernates
+ * @returns UseUrlPageMetaReturn
+ * @example
+ * ``` ts
+ * const { data, loading, setStaticPageMeta } = useUrlPageMeta();
+ * ```
+ */
 export const useUrlPageMeta: UseUrlPageMetaReturn = () => {
-  const state = useState<UseUrlPageMetaState>(`useUrlPageMeta`, () => ({
+  const state = useState(`useUrlPageMeta`, () => ({
     loading: false,
   }));
   const { applyToUrl: applyTrailingSlashToUrl } = useUrlTrailingSlash();
+  const nuxtApp = useNuxtApp() as ReturnType<typeof useNuxtApp> & {
+    _urlPageMetaHead?: ReturnType<typeof useHead>;
+    _urlPageMetaPrevHead?: ReturnType<typeof useHead>;
+    _urlPageMetaNextHead?: ReturnType<typeof useHead>;
+  };
+
+  /**
+   * @description Builds a function that replaces the previous head entry for the given
+   * nuxtApp slot instead of patching it, so link tags (e.g. hreflang alternates, prev/next)
+   * that are absent from the new input are actually removed instead of lingering when the
+   * new set only partially overlaps with the previous one.
+   */
+  const createHeadPatcher = (
+    slot: '_urlPageMetaHead' | '_urlPageMetaPrevHead' | '_urlPageMetaNextHead',
+  ): typeof useHead => {
+    return (input) => {
+      nuxtApp[slot]?.dispose();
+      nuxtApp[slot] = useHead(input);
+      return nuxtApp[slot];
+    };
+  };
+
+  const patchHead = createHeadPatcher('_urlPageMetaHead');
+  const patchPrevHead = createHeadPatcher('_urlPageMetaPrevHead');
+  const patchNextHead = createHeadPatcher('_urlPageMetaNextHead');
 
   /**
    * @description Function for setting static page metas.
@@ -80,30 +111,35 @@ export const useUrlPageMeta: UseUrlPageMetaReturn = () => {
     const route = useRouter().currentRoute.value;
     const runtimeConfig = useRuntimeConfig();
     const localePath = useLocalePath();
-    const { defaultLocale } = useI18n();
+    const { defaultLocale } = nuxtApp.$i18n;
     const { getAvailableLocales } = useLocalization();
+    const { cleanFullPath } = useCleanQuery();
+    const cleanedFullPath = cleanFullPath(route);
 
-    const canonicalUrl = applyTrailingSlashToUrl(`${runtimeConfig.public.domain}${localePath(route.fullPath)}`);
+    const canonicalUrl = applyTrailingSlashToUrl(`${runtimeConfig.public.domain}${localePath(cleanedFullPath)}`);
 
     const alternateLocales = getAvailableLocales().map((locale: Locale) => {
       return {
         rel: 'alternate' as const,
         hreflang: locale,
-        href: applyTrailingSlashToUrl(`${runtimeConfig.public.domain}${localePath(route.fullPath, locale)}`),
+        href: applyTrailingSlashToUrl(`${runtimeConfig.public.domain}${localePath(cleanedFullPath, locale)}`),
       };
     });
 
-    useHead({
+    patchHead({
       link: [
         { rel: 'canonical', href: canonicalUrl },
         {
           rel: 'alternate',
           hreflang: 'x-default',
-          href: applyTrailingSlashToUrl(`${runtimeConfig.public.domain}${localePath(route.fullPath, defaultLocale)}`),
+          href: applyTrailingSlashToUrl(`${runtimeConfig.public.domain}${localePath(cleanedFullPath, defaultLocale)}`),
         },
         ...alternateLocales,
       ],
     });
+
+    patchPrevHead({});
+    patchNextHead({});
 
     useSeoMeta({
       ogUrl: canonicalUrl,
@@ -131,8 +167,8 @@ export const useUrlPageMeta: UseUrlPageMetaReturn = () => {
     const localePath = useLocalePath();
     const runtimeConfig = useRuntimeConfig();
 
-    const queryString = new URLSearchParams(route.query as Record<string, string>).toString();
-    const querySuffix = queryString ? `?${queryString}` : '';
+    const { cleanQuery, buildQueryString } = useCleanQuery();
+    const querySuffix = buildQueryString(cleanQuery(route.query));
 
     const canonicalLink =
       canonicalOverride && canonicalOverride.trim() !== ''
@@ -141,45 +177,53 @@ export const useUrlPageMeta: UseUrlPageMetaReturn = () => {
             `${runtimeConfig.public.domain}${localePath(route.path, $i18n.locale.value)}${querySuffix}`,
           );
 
-    useHead({
+    useSeoMeta({
+      ogUrl: canonicalLink,
+    });
+
+    let alternateLocales: { rel: 'alternate'; hreflang: string; href: string }[] = [];
+    if (productsCatalog.languageUrls) {
+      alternateLocales = Object.keys(productsCatalog.languageUrls).map((key) => {
+        const i18nKey = hreflangLocaleMapperToI18n(key);
+        const localizedPath =
+          key === `x-default`
+            ? localePath(
+                productsCatalog.languageUrls[key] || '/',
+                hreflangLocaleMapperToI18n($i18n.defaultLocale) as Locale,
+              )
+            : localePath(productsCatalog.languageUrls[key] || '/', i18nKey as Locale);
+
+        return {
+          rel: 'alternate' as const,
+          hreflang: key,
+          href: applyTrailingSlashToUrl(`${runtimeConfig.public.domain}${localizedPath}${querySuffix}`),
+        };
+      });
+    }
+
+    patchHead({
       link: [
         {
           rel: 'canonical',
           href: canonicalLink,
         },
+        ...alternateLocales,
       ],
     });
 
-    useSeoMeta({
-      ogUrl: canonicalLink,
-    });
-
-    if (productsCatalog.languageUrls) {
-      Object.keys(productsCatalog.languageUrls).forEach((key) => {
-        const localizedPath =
-          key === `x-default`
-            ? localePath(productsCatalog.languageUrls[key] || '/', $i18n.defaultLocale)
-            : localePath(productsCatalog.languageUrls[key] || '/', key as Locale);
-
-        useHead({
-          link: [
-            {
-              rel: 'alternate',
-              hreflang: key,
-              href: applyTrailingSlashToUrl(`${runtimeConfig.public.domain}${localizedPath}${querySuffix}`),
-            },
-          ],
-        });
-      });
-    }
-    setPreviousAndNextLink(productsCatalog, facetsFromUrl, canonicalLink);
+    setPreviousAndNextLink(productsCatalog, facetsFromUrl, canonicalLink, patchPrevHead, patchNextHead);
     state.value.loading = false;
   };
 
   /**
    * @description Computed robots meta content for category pages. Returns `noindex, follow`
-   * when the current page number exceeds the configured max indexed page; otherwise falls back
-   * to the category's own robots setting.
+   * when the current page number exceeds the configured max indexed page; otherwise uses
+   * the category's own robots value from the API.
+   *
+   * The max indexed page comes from the `seoCategoryRobotsNoIndex` setting:
+   * - not set, empty, negative or non-numeric: defaults to 1 (only the first page is indexed)
+   * - `0`: no limit, every page uses the category's own robots value
+   * - `n > 0`: pages 1..n use the category's own robots value, later pages are `noindex, follow`
    * @returns ComputedRef<string>
    * @example
    * ``` ts
@@ -191,8 +235,8 @@ export const useUrlPageMeta: UseUrlPageMetaReturn = () => {
     const { getNumberSetting: getSeoCategoryRobotsNoIndex } = useSiteSettings('seoCategoryRobotsNoIndex');
     const currentPage = computed(() => Number(route.query.page as string) || 1);
     const maxIndexedPage = computed(() => {
-      const value = getSeoCategoryRobotsNoIndex(1);
-      return value > 0 ? value : 1;
+      const value = getSeoCategoryRobotsNoIndex(defaults.DEFAULT_MAX_INDEXED_CATEGORY_PAGE);
+      return value < 0 ? defaults.DEFAULT_MAX_INDEXED_CATEGORY_PAGE : value;
     });
 
     return computed((): string => {
@@ -200,7 +244,8 @@ export const useUrlPageMeta: UseUrlPageMetaReturn = () => {
         return '';
       }
 
-      if (currentPage.value >= maxIndexedPage.value + 1) {
+      const limitsIndexing = maxIndexedPage.value !== defaults.INDEX_ALL_CATEGORY_PAGES;
+      if (limitsIndexing && currentPage.value > maxIndexedPage.value) {
         return 'noindex, follow';
       }
       return categoryGetters.getCategoryRobots(productsCatalog.value.category);

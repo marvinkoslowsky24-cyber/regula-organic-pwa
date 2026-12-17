@@ -2,10 +2,14 @@ import { paths } from '../../../app/utils/paths';
 import { CheckoutPageObject } from '../../support/pageObjects/CheckoutPageObject';
 import { MyAccountPageObject } from '../../support/pageObjects/MyAccountPageObject';
 import { PaymentStatusScreen } from '../../support/pageObjects/PaymentStatusScreen';
+import { TEST_SYSTEM_DOMAIN } from '../../support/variables.ts';
 
 const checkout = new CheckoutPageObject();
 const myAccount = new MyAccountPageObject();
 const paymentStatus = new PaymentStatusScreen();
+
+// The Mollie sandbox is slow to respond, so the default 5s request timeout is too short
+const MOLLIE_REQUEST_TIMEOUT = 30_000;
 
 beforeEach(() => {
   cy.clearCookies();
@@ -15,7 +19,7 @@ beforeEach(() => {
   cy.intercept('/plentysystems/doLogin').as('doLogin');
   myAccount.successLogin();
   cy.wait('@doLogin');
-  checkout.goToCheckoutPath().acceptTerms();
+  checkout.goToCheckoutPath(true).acceptTerms();
 });
 
 describe('Mollie payment methods', () => {
@@ -42,7 +46,7 @@ describe('Mollie payment methods', () => {
     cy.window().then((win) => {
       const currentUrl = win.location.href;
       cy.intercept('/plentysystems/getMolliePaymentAndUpdateStatus').as('getMolliePaymentStatus');
-      win.location.href = currentUrl.replace('https://mevofvd5omld.c01-14.plentymarkets.com', 'http://localhost:3000');
+      win.location.href = currentUrl.replace(TEST_SYSTEM_DOMAIN, 'http://localhost:3000');
       cy.wait('@getMolliePaymentStatus');
       cy.wait('@doPlaceOrder');
       cy.wait('@getOrder');
@@ -59,16 +63,21 @@ describe('Mollie payment methods', () => {
     cy.intercept('/plentysystems/getOrder').as('getOrder');
 
     checkout.checkMolliePayPal().placeOrderButtons.click();
-    cy.wait('@doAdditionalInformation');
-    cy.wait('@doPreparePayment');
-    cy.wait('@doCreateMolliePaymentFromBasket');
-    cy.wait('@doCreatePlentyPaymentFromMolliePayment');
+    cy.wait(
+      [
+        '@doAdditionalInformation',
+        '@doPreparePayment',
+        '@doCreateMolliePaymentFromBasket',
+        '@doCreatePlentyPaymentFromMolliePayment',
+      ],
+      { timeout: MOLLIE_REQUEST_TIMEOUT },
+    );
 
     paymentStatus.selectPaid();
     cy.window().then((win) => {
       const currentUrl = win.location.href;
       cy.intercept('/plentysystems/getMolliePaymentAndUpdateStatus').as('getMolliePaymentStatus');
-      win.location.href = currentUrl.replace('https://mevofvd5omld.c01-14.plentymarkets.com', 'http://localhost:3000');
+      win.location.href = currentUrl.replace(TEST_SYSTEM_DOMAIN, 'http://localhost:3000');
       cy.wait('@getMolliePaymentStatus');
       cy.wait('@doPlaceOrder');
       cy.wait('@getOrder');
@@ -83,16 +92,16 @@ describe('Mollie payment methods', () => {
     cy.intercept('/plentysystems/doCreatePlentyPaymentFromMolliePayment').as('doCreatePlentyPaymentFromMolliePayment');
 
     checkout.checkMolliePayPal().placeOrderButtons.click();
-    cy.wait('@doAdditionalInformation');
-    cy.wait('@doPreparePayment');
-    cy.wait('@doCreateMolliePaymentFromBasket');
-    cy.wait('@doCreatePlentyPaymentFromMolliePayment');
+    cy.wait('@doAdditionalInformation', { timeout: MOLLIE_REQUEST_TIMEOUT });
+    cy.wait('@doPreparePayment', { timeout: MOLLIE_REQUEST_TIMEOUT });
+    cy.wait('@doCreateMolliePaymentFromBasket', { timeout: MOLLIE_REQUEST_TIMEOUT });
+    cy.wait('@doCreatePlentyPaymentFromMolliePayment', { timeout: MOLLIE_REQUEST_TIMEOUT });
 
     paymentStatus.selectFailed();
     cy.window().then((win) => {
       const currentUrl = win.location.href;
       cy.intercept('/plentysystems/getMolliePaymentAndUpdateStatus').as('getMolliePaymentStatus');
-      win.location.href = currentUrl.replace('https://mevofvd5omld.c01-14.plentymarkets.com', 'http://localhost:3000');
+      win.location.href = currentUrl.replace(TEST_SYSTEM_DOMAIN, 'http://localhost:3000');
       cy.wait('@getMolliePaymentStatus');
     });
     cy.url().should('include', '/checkout');
