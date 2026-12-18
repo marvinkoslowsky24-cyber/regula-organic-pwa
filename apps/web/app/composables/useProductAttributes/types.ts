@@ -7,6 +7,7 @@ export interface UseProductAttributesState {
   itemId: number;
   variationId: number;
   unitCombinationId?: number;
+  packSizeDefinesUnit: boolean;
 }
 
 export type SetAttribute = (product: Product, preSelectAttributes: boolean) => void;

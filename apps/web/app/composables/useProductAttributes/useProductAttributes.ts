@@ -7,6 +7,7 @@ import type {
   UseProductAttributesState,
 } from './types';
 import type { Product, VariationMapProductVariation } from '@plentymarkets/shop-api';
+import { hasMirroredPackSize } from '~/utils/packSizeVariation';
 
 /**
  * @description Composable for handling product attributes.
@@ -26,6 +27,7 @@ export const useProductAttributes = (): UseProductAttributesReturn => {
     itemId: 0,
     variationId: 0,
     unitCombinationId: 0,
+    packSizeDefinesUnit: false,
   }));
 
   /**
@@ -59,7 +61,7 @@ export const useProductAttributes = (): UseProductAttributesReturn => {
   const getCombination: GetCombination = (): VariationMapProductVariation | null => {
     return (
       state.value.combinations.find((combination) => {
-        if (state.value.unitCombinationId) {
+        if (state.value.unitCombinationId && !state.value.packSizeDefinesUnit) {
           if (combination.unitCombinationId !== state.value.unitCombinationId) {
             return false;
           }
@@ -81,7 +83,7 @@ export const useProductAttributes = (): UseProductAttributesReturn => {
     combination: VariationMapProductVariation,
     attributeValues: Record<number, number>,
   ): boolean => {
-    if (state.value.unitCombinationId) {
+    if (state.value.unitCombinationId && !state.value.packSizeDefinesUnit) {
       if (combination.unitCombinationId !== state.value.unitCombinationId) {
         return false;
       }
@@ -140,8 +142,18 @@ export const useProductAttributes = (): UseProductAttributesReturn => {
     state.value.attributes = product.variationAttributeMap?.attributes || [];
     state.value.combinations = product.variationAttributeMap?.variations || [];
     state.value.attributeValues = {};
+    state.value.packSizeDefinesUnit = hasMirroredPackSize(product);
 
-    if (preSelectAttributes) {
+    if (state.value.packSizeDefinesUnit) {
+      // The pack size is also the unit, so preselect from the actual loaded variation.
+      // This remains correct when opening the item URL without a variation suffix.
+      const currentCombination = state.value.combinations.find(
+        (combination) => Number(combination.variationId) === Number(product.variation.id),
+      );
+      currentCombination?.attributes?.forEach((attribute) => {
+        state.value.attributeValues[attribute.attributeId] = attribute.attributeValueId;
+      });
+    } else if (preSelectAttributes) {
       product.attributes?.forEach((attribute) => {
         state.value.attributeValues[attribute.attributeId] = attribute.value.id;
       });
