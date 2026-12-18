@@ -51,6 +51,7 @@
         "
         :class="isMobilePreview ? 'mx-auto bg-white my-auto shadow-md @container' : '@container'"
         data-testid="editor-preview-container"
+        data-regula-build="pack-size-test-20261218"
       >
         <template v-if="isMobilePreview">
           <div style="flex: 1; min-height: 0; overflow-y: auto">
