@@ -4,6 +4,8 @@
     :style="inlineStyle"
     class="@md:rounded-md"
     data-testid="purchase-card"
+    data-regula-pack-size-fix="v2"
+    :data-regula-pack-size-mode="usesPackSizeSelector ? 'mirrored' : 'standard'"
     @submit.prevent="handleAddToCart()"
   >
     <div class="relative">
