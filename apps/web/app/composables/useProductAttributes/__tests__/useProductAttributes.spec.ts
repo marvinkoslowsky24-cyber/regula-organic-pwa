@@ -1,6 +1,7 @@
 import ProductFixture from '../../../utils/__tests__/__fixtures__/Product';
 import type { Product } from '@plentymarkets/shop-api';
 import { deepClone } from '~/utils/jsonHelper';
+import { hasMirroredPackSize } from '~/utils/packSizeVariation';
 
 const MultiAttributeProductFixture: Product = {
   ...deepClone(ProductFixture),
@@ -147,5 +148,116 @@ describe('useProductAttributes', () => {
     const combination = getCombination();
 
     expect(combination?.variationId).toBe(1102);
+  });
+});
+
+const packSizeProduct = (): Product => ({
+  ...deepClone(ProductFixture),
+  variation: { ...deepClone(ProductFixture.variation), id: 32453, unitCombinationId: 30 },
+  variationAttributeMap: {
+    attributes: [
+      {
+        attributeId: 5,
+        position: 1,
+        name: 'Packungsgröße',
+        type: 'dropdown',
+        values: [
+          { attributeValueId: 51, position: 1, name: '30 g', imageUrl: '' },
+          { attributeValueId: 52, position: 2, name: '300 Gramm', imageUrl: '' },
+        ],
+      },
+    ],
+    variations: [
+      {
+        variationId: 32453,
+        isSalable: true,
+        unitCombinationId: 30,
+        unitId: 5,
+        unitName: '30 Gramm',
+        attributes: [{ attributeId: 5, attributeValueId: 51 }],
+      },
+      {
+        variationId: 32452,
+        isSalable: true,
+        unitCombinationId: 300,
+        unitId: 5,
+        unitName: '0,3 Kilogramm',
+        attributes: [{ attributeId: 5, attributeValueId: 52 }],
+      },
+    ],
+  },
+});
+
+describe('Regula Organic mirrored pack sizes', () => {
+  it('recognises matching weight attributes even when written in different units', () => {
+    expect(hasMirroredPackSize(packSizeProduct())).toBe(true);
+  });
+
+  it('does not recognise an independent second attribute', () => {
+    expect(hasMirroredPackSize(MultiAttributeProductFixture)).toBe(false);
+  });
+
+  it('does not recognise a non-matching pack size and unit', () => {
+    const product = packSizeProduct();
+    const combination = product.variationAttributeMap?.variations[1];
+    if (!combination) throw new Error('Missing fixture variation');
+    combination.unitName = '500 Gramm';
+    expect(hasMirroredPackSize(product)).toBe(false);
+  });
+
+  it('does not recognise a pack size with more than one underlying variation', () => {
+    const product = packSizeProduct();
+    const map = product.variationAttributeMap;
+    if (!map?.variations[1]) throw new Error('Missing fixture variation');
+    map.variations.push({ ...map.variations[1], variationId: 99999 });
+    expect(hasMirroredPackSize(product)).toBe(false);
+  });
+
+  it('does not recognise a unit-only item', () => {
+    const product = packSizeProduct();
+    if (!product.variationAttributeMap) throw new Error('Missing fixture map');
+    product.variationAttributeMap.attributes = [];
+    expect(hasMirroredPackSize(product)).toBe(false);
+  });
+
+  it('ignores a non-salable virtual parent without attributes', () => {
+    const product = packSizeProduct();
+    const map = product.variationAttributeMap;
+    if (!map?.variations[0]) throw new Error('Missing fixture variation');
+    map.variations.push({ ...map.variations[0], variationId: 32450, attributes: [], isSalable: false });
+    expect(hasMirroredPackSize(product)).toBe(true);
+  });
+
+  it('preselects the loaded 30 g variation and permits a direct switch to 300 g and back', () => {
+    const { setAttribute, attributes, updateValue, getCombination, getValue } = useProductAttributes();
+    setAttribute(packSizeProduct(), false);
+
+    expect(getValue(5)).toBe(51);
+    expect(getCombination()?.variationId).toBe(32453);
+    expect(attributes.value[0]?.values.map((value) => value.disabled)).toEqual([false, false]);
+
+    updateValue(5, 52);
+    expect(getCombination()?.variationId).toBe(32452);
+
+    const next = packSizeProduct();
+    next.variation.id = 32452;
+    next.variation.unitCombinationId = 300;
+    setAttribute(next, true);
+    expect(getValue(5)).toBe(52);
+    expect(getCombination()?.variationId).toBe(32452);
+
+    updateValue(5, 51);
+    expect(getCombination()?.variationId).toBe(32453);
+  });
+
+  it('retains the original unit restriction for unrelated attributes', () => {
+    const product = packSizeProduct();
+    const map = product.variationAttributeMap;
+    if (!map?.attributes[0]) throw new Error('Missing fixture attribute');
+    map.attributes[0].name = 'Geschmack';
+
+    const { setAttribute, attributes } = useProductAttributes();
+    setAttribute(product, false);
+    expect(attributes.value[0]?.values.map((value) => value.disabled)).toEqual([false, true]);
   });
 });

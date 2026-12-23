@@ -138,7 +138,7 @@
 
             <template v-if="key === 'quantityAndAddToCart' && configuration?.fields.quantityAndAddToCart">
               <UnitContentSelect
-                v-if="product && productGetters.possibleUnitCombination(product).length > 1"
+                v-if="product && !usesPackSizeSelector && productGetters.possibleUnitCombination(product).length > 1"
                 :product="product"
               />
               <div class="mt-4">
@@ -164,7 +164,7 @@
                     show-arrow
                   >
                     <UiButton
-                      :disabled="loading || !productGetters.isSalable(product)"
+                      :disabled="loading || !productGetters.isSalable(product) || !packSizeSelectionReady"
                       class="w-full h-full"
                       data-testid="add-to-cart"
                       size="lg"
@@ -242,6 +242,7 @@ import { productGetters, reviewGetters, productBundleGetters } from '@plentymark
 import { SfCounter, SfRating, SfIconShoppingCart, SfLoaderCircular, SfTooltip } from '@storefront-ui/vue';
 import type { PriceCardPadding, PriceCardTextBlockItem, PurchaseCardProps } from '~/components/ui/PurchaseCard/types';
 import type { PayPalAddToCartCallback } from '#paypal/types';
+import { hasMirroredPackSize } from '~/utils/packSizeVariation';
 const isTextBlock = (item: unknown): item is PriceCardTextBlockItem =>
   typeof item === 'object' && item !== null && (item as PriceCardTextBlockItem).type === 'textBlock';
 
@@ -316,6 +317,16 @@ const showBundleComponents = computed(() => {
 const { showNetPrices } = useCart();
 const viewport = useViewport();
 const { getCombination } = useProductAttributes();
+const usesPackSizeSelector = computed(
+  () => Boolean(props.configuration?.fields.attributes) && hasMirroredPackSize(props.product),
+);
+// Never submit the previously loaded variation while the new size is navigating.
+const packSizeSelectionReady = computed(
+  () =>
+    !usesPackSizeSelector.value ||
+    (Number(getCombination()?.variationId) === Number(productGetters.getId(props.product)) &&
+      productGetters.isActiveVariationSalable(props.product)),
+);
 const { getPropertiesForCart, getPropertiesPrice } = useProductOrderProperties();
 const { validateAllFields, invalidFields, resetInvalidFields } = useValidatorAggregator('properties');
 const {
@@ -406,7 +417,7 @@ const handleAddToCart = async (quickCheckout = true) => {
     return handleValidationErrors();
   }
 
-  if (!getCombination()) {
+  if (!getCombination() || !packSizeSelectionReady.value) {
     send({ message: t('product.attributes.notValidVariation'), type: 'negative' });
     return false;
   }
@@ -454,7 +465,9 @@ const openReviewsAccordion = () => {
 
 const isSalableText = computed(() => (productGetters.isSalable(props?.product) ? '' : t('product.notAvailable')));
 const isNotValidVariation = computed(() => (getCombination() ? '' : t('product.attributes.notValidVariation')));
-const showPayPalButtons = computed(() => Boolean(getCombination()) && productGetters.isSalable(props?.product));
+const showPayPalButtons = computed(
+  () => packSizeSelectionReady.value && Boolean(getCombination()) && productGetters.isSalable(props?.product),
+);
 
 const scrollToReviews = () => {
   if (!isReviewsAccordionOpen()) {
